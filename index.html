@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>할일 관리</title>
   <style>
-    /* 3단계(디자인)에서 작성 */
+    /* 3단계(디자인)에서 본격 작성. 아래는 기능 확인에 필요한 최소 스타일 */
+    .todo-card.done .todo-text { text-decoration: line-through; color: #888; }
+    .filters button.active { font-weight: bold; }
   </style>
 </head>
 <body>
@@ -47,17 +49,8 @@
     </nav>
 
     <!-- 목록 -->
-    <ul class="todo-list" id="todo-list">
-      <!-- 카드 한 장의 구조 확인용 샘플. 2단계에서 JS 렌더링으로 교체하며 삭제 -->
-      <li class="todo-card" data-category="업무">
-        <input type="checkbox" class="todo-check">
-        <span class="todo-text">샘플 할 일</span>
-        <span class="todo-category">업무</span>
-        <span class="todo-importance" data-importance="보통">보통</span>
-        <button type="button" class="todo-edit">수정</button>
-        <button type="button" class="todo-delete">삭제</button>
-      </li>
-    </ul>
+    <!-- 카드는 JS가 그린다. 카드 한 장 = 체크박스, 글자, 카테고리 라벨, 중요도 배지, [수정], [삭제] -->
+    <ul class="todo-list" id="todo-list"></ul>
     <p class="empty" id="empty" hidden>할 일이 없어요</p>
   </main>
 
@@ -70,7 +63,244 @@
     let todos = [];
     let currentFilter = '전체';
 
-    // 2단계(기능)에서 작성
+    let editingId = null; // 수정 중인 항목의 id
+    let commitEdit = null; // 수정 중인 입력창을 저장하는 함수 (수정 중이 아니면 null)
+
+    const $ = (id) => document.getElementById(id);
+    const form = $('add-form');
+    const input = $('todo-input');
+    const categorySelect = $('category-select');
+    const importanceSelect = $('importance-select');
+    const filters = $('filters');
+    const list = $('todo-list');
+    const empty = $('empty');
+    const progressTotal = $('progress-total');
+    const progressCategories = $('progress-categories');
+
+    // ---------- 저장 / 불러오기 ----------
+    function load() {
+      try {
+        const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (!Array.isArray(data)) return [];
+        const usedIds = new Set();
+        const result = [];
+        for (const t of data) {
+          if (!t || typeof t.text !== 'string' || !t.text.trim()) continue;
+          if (!CATEGORIES.includes(t.category)) continue;
+          let id = Number.isFinite(t.id) ? t.id : Date.now();
+          while (usedIds.has(id)) id++;
+          usedIds.add(id);
+          result.push({
+            id,
+            text: t.text,
+            category: t.category,
+            importance: IMPORTANCES.includes(t.importance) ? t.importance : '보통',
+            done: t.done === true,
+          });
+        }
+        return result;
+      } catch (e) {
+        return []; // 저장값이 없거나 깨졌거나 접근 불가
+      }
+    }
+
+    function save() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+      } catch (e) {
+        // 저장 실패해도 화면은 계속 동작
+      }
+    }
+
+    function newId() {
+      let id = Date.now();
+      while (todos.some((t) => t.id === id)) id++;
+      return id;
+    }
+
+    // ---------- 그리기 ----------
+    function createButton(className, label, onClick) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = className;
+      btn.textContent = label;
+      btn.addEventListener('click', onClick);
+      return btn;
+    }
+
+    function createCard(todo) {
+      const li = document.createElement('li');
+      li.className = 'todo-card' + (todo.done ? ' done' : '');
+      li.dataset.category = todo.category;
+
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.className = 'todo-check';
+      check.checked = todo.done;
+      check.addEventListener('change', () => {
+        todo.done = check.checked;
+        save();
+        render();
+      });
+      li.append(check);
+
+      let editInput = null;
+      if (editingId === todo.id) {
+        editInput = document.createElement('input');
+        editInput.type = 'text';
+        editInput.className = 'todo-edit-input';
+        editInput.value = todo.text;
+        li.append(editInput);
+      } else {
+        const text = document.createElement('span');
+        text.className = 'todo-text';
+        text.textContent = todo.text;
+        text.addEventListener('dblclick', () => startEdit(todo.id));
+        li.append(text);
+      }
+
+      const category = document.createElement('span');
+      category.className = 'todo-category';
+      category.textContent = todo.category;
+      li.append(category);
+
+      // 중요도 배지: 누르면 높음 → 보통 → 낮음 순환
+      const badge = createButton('todo-importance', todo.importance, () => {
+        const next = (IMPORTANCES.indexOf(todo.importance) + 1) % IMPORTANCES.length;
+        todo.importance = IMPORTANCES[next];
+        save();
+        render();
+      });
+      badge.dataset.importance = todo.importance;
+      li.append(badge);
+
+      if (editInput) {
+        let finished = false;
+        const finish = (shouldSave) => {
+          if (finished) return;
+          finished = true;
+          commitEdit = null;
+          const value = editInput.value.trim();
+          if (editingId === todo.id) editingId = null;
+          if (shouldSave && value) { // 빈 내용이면 기존 내용 유지
+            todo.text = value;
+            save();
+          }
+          render();
+        };
+        editInput.addEventListener('keydown', (e) => {
+          if (e.isComposing) return; // 한글 입력 중 Enter는 무시
+          if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+          else if (e.key === 'Escape') finish(false);
+        });
+        editInput.addEventListener('blur', () => finish(true));
+        commitEdit = () => finish(true);
+
+        const saveBtn = createButton('todo-edit', '저장', () => finish(true));
+        saveBtn.addEventListener('mousedown', (e) => e.preventDefault()); // 입력창 blur 방지
+        li.append(saveBtn);
+      } else {
+        const editBtn = createButton('todo-edit', '수정', () => startEdit(todo.id));
+        editBtn.addEventListener('mousedown', (e) => e.preventDefault());
+        li.append(editBtn);
+      }
+
+      li.append(createButton('todo-delete', '삭제', () => {
+        todos = todos.filter((t) => t.id !== todo.id);
+        if (editingId === todo.id) editingId = null;
+        save();
+        render();
+      }));
+
+      return li;
+    }
+
+    function startEdit(id) {
+      if (commitEdit) commitEdit(); // 다른 항목을 수정 중이었다면 먼저 저장
+      editingId = id;
+      render();
+    }
+
+    function renderList() {
+      // 수정 중인 입력창이 지워지며 blur가 늦게 발생하는 것을 막기 위해 먼저 blur
+      if (list.contains(document.activeElement)) document.activeElement.blur();
+
+      const visible = todos.filter((t) => currentFilter === '전체' || t.category === currentFilter);
+      list.textContent = '';
+      for (const todo of visible) list.append(createCard(todo));
+      empty.hidden = visible.length > 0;
+
+      const editInput = list.querySelector('.todo-edit-input');
+      if (editInput) {
+        editInput.focus();
+        editInput.select();
+      }
+    }
+
+    // 진행률은 필터와 상관없이 항상 전체 기준
+    function renderProgress() {
+      const total = todos.length;
+      const done = todos.filter((t) => t.done).length;
+      const percent = total ? Math.round((done / total) * 100) : 0;
+      progressTotal.textContent = `${done}/${total} 완료 (${percent}%)`;
+
+      for (const li of progressCategories.children) {
+        const category = li.dataset.category;
+        const inCategory = todos.filter((t) => t.category === category);
+        const doneInCategory = inCategory.filter((t) => t.done).length;
+        li.textContent = `${category} ${doneInCategory}/${inCategory.length}`;
+      }
+    }
+
+    function renderFilters() {
+      for (const btn of filters.querySelectorAll('button')) {
+        const active = btn.dataset.filter === currentFilter;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+
+    function render() {
+      renderList();
+      renderProgress();
+      renderFilters();
+    }
+
+    // ---------- 이벤트 ----------
+    // Enter와 [추가] 버튼 모두 폼 submit으로 처리
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) {
+        input.value = '';
+        input.focus();
+        return;
+      }
+      todos.push({
+        id: newId(),
+        text,
+        category: categorySelect.value,
+        importance: importanceSelect.value,
+        done: false,
+      });
+      save();
+      input.value = '';
+      input.focus();
+      render();
+    });
+
+    filters.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-filter]');
+      if (!btn) return;
+      currentFilter = btn.dataset.filter;
+      // 보고 있는 카테고리에 바로 추가되도록 추가 폼의 카테고리도 맞춘다
+      if (CATEGORIES.includes(currentFilter)) categorySelect.value = currentFilter;
+      render();
+    });
+
+    // ---------- 시작 ----------
+    todos = load();
+    render();
   </script>
 </body>
 </html>
