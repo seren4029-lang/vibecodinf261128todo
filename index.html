@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>할일 관리</title>
+  <style>
+    /* 3단계(디자인)에서 작성 */
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>할일 관리</h1>
+
+    <!-- 진행률 -->
+    <section class="progress" id="progress">
+      <p class="progress-total" id="progress-total">0/0 완료 (0%)</p>
+      <ul class="progress-categories" id="progress-categories">
+        <li data-category="업무">업무 0/0</li>
+        <li data-category="개인">개인 0/0</li>
+        <li data-category="공부">공부 0/0</li>
+      </ul>
+    </section>
+
+    <!-- 입력 -->
+    <form class="add-form" id="add-form">
+      <input type="text" id="todo-input" placeholder="할 일을 입력하세요" autocomplete="off">
+      <select id="category-select">
+        <option value="업무">업무</option>
+        <option value="개인">개인</option>
+        <option value="공부">공부</option>
+      </select>
+      <select id="importance-select">
+        <option value="높음">높음</option>
+        <option value="보통" selected>보통</option>
+        <option value="낮음">낮음</option>
+      </select>
+      <button type="submit" id="add-button">추가</button>
+    </form>
+
+    <!-- 필터 -->
+    <nav class="filters" id="filters">
+      <button type="button" data-filter="전체">전체</button>
+      <button type="button" data-filter="업무">업무</button>
+      <button type="button" data-filter="개인">개인</button>
+      <button type="button" data-filter="공부">공부</button>
+    </nav>
+
+    <!-- 목록 -->
+    <ul class="todo-list" id="todo-list">
+      <!-- 카드 한 장의 구조 확인용 샘플. 2단계에서 JS 렌더링으로 교체하며 삭제 -->
+      <li class="todo-card" data-category="업무">
+        <input type="checkbox" class="todo-check">
+        <span class="todo-text">샘플 할 일</span>
+        <span class="todo-category">업무</span>
+        <span class="todo-importance" data-importance="보통">보통</span>
+        <button type="button" class="todo-edit">수정</button>
+        <button type="button" class="todo-delete">삭제</button>
+      </li>
+    </ul>
+    <p class="empty" id="empty" hidden>할 일이 없어요</p>
+  </main>
+
+  <script>
+    const STORAGE_KEY = 'todos';
+    const CATEGORIES = ['업무', '개인', '공부'];
+    const IMPORTANCES = ['높음', '보통', '낮음'];
+
+    // [{ id, text, category, importance, done }]
+    let todos = [];
+    let currentFilter = '전체';
+
+    // 2단계(기능)에서 작성
+  </script>
+</body>
+</html>
